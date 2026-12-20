@@ -1,0 +1,2 @@
+{"type": "Delivery", "t": "2026-12-20T10:00:03Z", "id": "0102018c-aaaa-bbbb-000000", "rcpt": ["client@example.org"], "smtp": "250 2.6.0 Queued", "ms": 1830}
+{"type": "Bounce", "t": "2026-12-20T10:05:04Z", "id": "0102018c-cccc-dddd-000000", "rcpt": ["a@example.org"], "diag": {"a@example.org": "smtp; 550 5.1.1 user unknown"}, "btype": "Permanent", "bsub": "General"}

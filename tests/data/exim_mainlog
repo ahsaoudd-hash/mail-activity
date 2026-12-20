@@ -1,0 +1,9 @@
+2026-12-20 10:00:00 1aaaaa-00000000001-AbCd <= user@example.com H=(laptop) [203.0.113.5] P=esmtpsa X=TLS1.3:TLS_AES_256_GCM_SHA384:256 CV=no A=dovecot_login:user@example.com S=2048 id=1@example.com T="Quarterly report"
+2026-12-20 10:00:01 1aaaaa-00000000001-AbCd => client@example.org R=send_via_smtp_relay T=smtp_relay_smtp H=email-smtp.eu-west-1.amazonaws.com [198.51.100.7] X=TLS1.3:TLS_AES_256_GCM_SHA384:256 CV=yes A=smtp_relay_login C="250 Ok 0102018c-aaaa-bbbb-000000"
+2026-12-20 10:00:01 1aaaaa-00000000001-AbCd => colleague@example.com R=localuser T=local_delivery
+2026-12-20 10:00:01 1aaaaa-00000000001-AbCd Completed
+2026-12-20 10:01:00 1bbbbb-00000000002-EfGh <= user@example.com H=(laptop) [203.0.113.5] P=esmtpsa A=dovecot_login:user@example.com S=900 T="\330\252\330\263\330\252"
+2026-12-20 10:01:01 1bbbbb-00000000002-EfGh == slow@example.net R=dnslookup T=remote_smtp defer (-44) H=mx.example.net [198.51.100.9]: SMTP error from remote mail server after RCPT TO:<slow@example.net>: 451 4.7.1 Try again later
+2026-12-20 10:01:01 1bbbbb-00000000002-EfGh ** nobody@example.net R=dnslookup T=remote_smtp H=mx.example.net [198.51.100.9]: SMTP error from remote mail server after RCPT TO:<nobody@example.net>: 550 5.1.1 User unknown
+2026-12-20 10:02:00 1ccccc-00000000003-IjKl <= stranger@example.net H=mx.example.net [198.51.100.9] P=esmtps S=500 T="inbound, not tracked"
+2026-12-20 10:02:00 1ccccc-00000000003-IjKl => user@example.com R=localuser T=local_delivery

@@ -1,0 +1,13 @@
+2026-12-20T10:05:00.123456+00:00 mail postfix/submission/smtpd[100]: 4XyZ1A2b3C: client=laptop[203.0.113.5], sasl_method=PLAIN, sasl_username=user@example.com
+2026-12-20T10:05:00.200000+00:00 mail postfix/cleanup[101]: 4XyZ1A2b3C: message-id=<x@example.com>
+2026-12-20T10:05:00.210000+00:00 mail postfix/cleanup[101]: 4XyZ1A2b3C: warning: header Subject: =?UTF-8?B?2KrYrNix2KjYqQ==?= from laptop[203.0.113.5]; from=<user@example.com> to=<a@example.org> proto=ESMTP helo=<laptop>
+2026-12-20T10:05:00.300000+00:00 mail postfix/qmgr[102]: 4XyZ1A2b3C: from=<user@example.com>, size=1234, nrcpt=2 (queue active)
+2026-12-20T10:05:01.000000+00:00 mail postfix/smtp[103]: 4XyZ1A2b3C: to=<a@example.org>, relay=email-smtp.eu-west-1.amazonaws.com[198.51.100.7]:587, delay=0.8, delays=0.1/0/0.3/0.4, dsn=2.0.0, status=sent (250 Ok 0102018c-cccc-dddd-000000)
+2026-12-20T10:05:01.100000+00:00 mail postfix/lmtp[104]: 4XyZ1A2b3C: to=<me@example.com>, relay=mail.example.com[private/dovecot-lmtp], delay=0.9, delays=0.1/0/0/0.8, dsn=2.0.0, status=sent (250 2.0.0 <me@example.com> Saved)
+2026-12-20T10:05:02.000000+00:00 mail postfix/qmgr[102]: 4XyZ1A2b3C: removed
+2026-12-20T10:06:00.000000+00:00 mail postfix/smtpd[105]: 5AbCdEfGh1: client=mx.example.net[198.51.100.9]
+2026-12-20T10:06:00.100000+00:00 mail postfix/qmgr[102]: 5AbCdEfGh1: from=<stranger@example.net>, size=500, nrcpt=1 (queue active)
+2026-12-20T10:06:00.200000+00:00 mail postfix/lmtp[104]: 5AbCdEfGh1: to=<user@example.com>, relay=mail.example.com[private/dovecot-lmtp], delay=0.2, dsn=2.0.0, status=sent (250 2.0.0 Saved)
+Dec 20 10:07:00 mail postfix/smtpd[106]: 6ZzZzZzZz1: client=phone[203.0.113.6], sasl_method=LOGIN, sasl_username=boss@example.com
+Dec 20 10:07:01 mail postfix/qmgr[102]: 6ZzZzZzZz1: from=<boss@example.com>, size=777, nrcpt=1 (queue active)
+Dec 20 10:07:02 mail postfix/smtp[107]: 6ZzZzZzZz1: to=<gone@example.net>, relay=mx.example.net[198.51.100.9]:25, delay=1, dsn=5.1.1, status=bounced (host mx.example.net[198.51.100.9] said: 550 5.1.1 No such user (in reply to RCPT TO command))

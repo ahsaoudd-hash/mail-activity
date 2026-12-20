@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mail-activity"
+version = "0.1.0"
+description = "Outgoing mail log for Exim and Postfix servers with private per-domain status pages: delivered, retrying, bounced, with every step. Optional Amazon SES delivery events."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.8"
+dependencies = []
+
+[project.scripts]
+mail-activity = "mail_activity.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+mail_activity = ["page.html"]
