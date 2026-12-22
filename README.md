@@ -1,12 +1,14 @@
 # mail-activity
 
+[![tests](https://github.com/ahsaoudd-hash/mail-activity/actions/workflows/tests.yml/badge.svg)](https://github.com/ahsaoudd-hash/mail-activity/actions/workflows/tests.yml)
+
 An outgoing-mail log for **Exim** and **Postfix** servers, with a private status page for each domain.
 Your customers or colleagues can answer "did my email arrive?" themselves: delivered, retrying or bounced,
 the reason the recipient's server gave, and every step with a timestamp.
 
 ![Sent mail activity page](docs/screenshot.png)
 
-- **Works with any control panel, or with none.** It only reads the MTA log: HestiaCP, cPanel, DirectAdmin, Plesk, ISPConfig, iRedMail, mailcow, or a hand-built server.
+- **Works with any control panel, or with none.** It only reads the log of Exim (HestiaCP, cPanel, DirectAdmin) or Postfix (ISPConfig, iRedMail, Plesk, hand-built servers). The log must be a file on the host.
 - **Static pages.** One secret link per domain, plus an optional admin link that covers every domain. No code runs on the web server, there is no login, and there is nothing to patch there.
 - **English, Arabic or both** (`language = en | ar | en+ar | ar+en`). Right-to-left layout is used when Arabic comes first.
 - **A complete picture of delivery when you send through a relay.** It understands Amazon SES events (delivery, bounce, delay, complaint), so "Sent" turns into "Delivered" or into the real bounce reason from the recipient's server.
@@ -20,7 +22,14 @@ the reason the recipient's server gave, and every step with a timestamp.
 
 ## Status
 
-**0.1 alpha.** The design runs in production on a HestiaCP + Exim + SES server: tens of domains, about 90 days of history. This repository is a clean, panel-neutral rewrite. The tests cover the Exim and Postfix parsers, SES events and the pages. The Postfix parser has not yet run on a live server. Please open an issue with anonymised log lines if something is not recognised.
+**1.0, stable.** What it was tested with, on every push ([tests/lab](tests/lab)):
+
+- Real servers on Ubuntu 22.04 and 24.04: Exim, Postfix with Dovecot, and Postfix with amavis as content filter. Mail is
+  delivered, delayed and rejected, the log is rotated, and the pages are served by nginx with the packaged settings.
+- Relay events: the lab of [ses-relay-kit](https://github.com/ahsaoudd-hash/ses-relay-kit) follows messages from login to final status.
+- The Exim parser was also compared with an independent collector on a production HestiaCP server: 2,302 recipients, no difference in status.
+
+No control panel itself is installed in the lab. If a log line is not recognised, please open an issue with an anonymised copy.
 
 ## How it works
 
@@ -45,7 +54,9 @@ the reason the recipient's server gave, and every step with a timestamp.
 ## Install
 
 ```sh
-pip install .                       # Python >= 3.8, standard library only
+# Python >= 3.8, standard library only (Debian/Ubuntu: apt install python3-venv)
+python3 -m venv /opt/mail-activity && /opt/mail-activity/bin/pip install .
+ln -s /opt/mail-activity/bin/mail-activity /usr/local/bin/
 mkdir -p /etc/mail-activity && cp examples/mail-activity.conf /etc/mail-activity/
 cp packaging/cron /etc/cron.d/mail-activity
 mail-activity collect               # first run also reads yesterday's rotated log
@@ -67,6 +78,8 @@ header_checks = regexp:/etc/postfix/header_checks
 # /etc/postfix/header_checks
 /^Subject:/ WARN
 ```
+
+**Content filters.** With amavis (iRedMail, ISPConfig), a message passes through Postfix twice under two queue IDs. They are shown as one message.
 
 Both traditional syslog timestamps (`Dec 20 10:00:00`) and RFC 3339 ones (`2026-12-20T10:00:00.123+00:00`) are read.
 
@@ -90,11 +103,12 @@ This is one JSON object per line, in files matching `[ses] events_glob`. [ses-re
 {"type": "Bounce", "t": "...", "id": "...", "rcpt": ["a@example.org"], "diag": {"a@example.org": "550 5.1.1 user unknown"}, "btype": "Permanent", "bsub": "General"}
 {"type": "DeliveryDelay", "t": "...", "id": "...", "rcpt": ["..."], "delay": "MailboxFull", "diag": {"...": "452 4.2.2 Mailbox full"}}
 {"type": "Complaint", "t": "...", "id": "...", "rcpt": ["..."], "ftype": "abuse"}
+{"type": "Reject", "t": "...", "id": "...", "rcpt": ["..."], "reason": "Bad content"}
 ```
 
 ## Privacy
 
-The pages show sender, recipient, subject and delivery details. They never show message bodies. Data older than `keep_days` is deleted. Tell your users what is recorded, and treat the links like passwords.
+The pages show sender, recipient, subject and delivery details. They never show message bodies. The database and the list of links are readable by root only. Data older than `keep_days` is deleted. Tell your users what is recorded, and treat the links like passwords.
 
 ## Try it
 

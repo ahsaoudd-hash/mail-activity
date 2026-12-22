@@ -11,7 +11,7 @@ import secrets
 import shutil
 import time
 
-from .store import Store
+from .store import Store, private_dir
 
 TOKEN_RX = re.compile(r"^[A-Za-z0-9_-]{20,64}$")
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -126,7 +126,10 @@ def write_atomic(path, text):
 
 def build(cfg):
     out_dir = cfg.get("pages", "output_dir")
-    os.makedirs(out_dir, exist_ok=True)
+    if not os.path.isdir(out_dir):
+        os.makedirs(out_dir)
+        os.chmod(out_dir, 0o711)            # the web server can open a page, nobody can list the links
+    private_dir(cfg.get("general", "db"))
     store = Store(cfg.get("general", "db"))
     lang = cfg.get("general", "language")
     t = texts(lang)

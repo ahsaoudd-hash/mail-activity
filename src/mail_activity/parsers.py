@@ -1,5 +1,5 @@
 """MTA log parsers. Each one turns log lines into Store calls (message / recipient)."""
-import email.header
+import binascii
 import re
 import time
 from datetime import datetime
@@ -7,11 +7,40 @@ from datetime import datetime
 RELAY_ID = re.compile(r"^250[ -](?:2\.\d\.\d )?Ok:? (?:queued as )?(\S+)", re.I)
 
 
+WORD = re.compile(r"=\?([^?\s*]+)(?:\*[^?\s]*)?\?([bq])\?([^?\s]*)(\?=)?", re.I)
+
+
 def decode_subject(s):
-    try:
-        return str(email.header.make_header(email.header.decode_header(s)))[:250]
-    except Exception:                       # noqa: BLE001 - broken encodings stay as they are
-        return s[:250]
+    """RFC 2047 subject -> text. Both MTAs cut long subjects in the log, so the last encoded word may be incomplete:
+    what is there is decoded and followed by an ellipsis."""
+    out, run, charset, end, cut = [], b"", None, 0, False
+
+    def flush(broken=False):
+        if run:
+            try:
+                text = run.decode(charset, "replace")
+            except LookupError:
+                text = run.decode("utf-8", "replace")
+            out.append(text.rstrip("\ufffd") if broken else text)
+    for m in WORD.finditer(s):
+        gap = s[end:m.start()]
+        if not end or gap.strip() or m.group(1).lower() != charset:     # else: one text split over several words
+            flush()
+            run = b""
+            if not end or gap.strip():
+                out.append(gap)
+        charset, end, cut = m.group(1).lower(), m.end(), not m.group(4)
+        data = m.group(3)
+        if m.group(2) in "bB":
+            data = re.sub(r"[^A-Za-z0-9+/]", "", data)
+            data = data[:len(data) - 1] if len(data) % 4 == 1 else data
+            run += binascii.a2b_base64(data + "=" * (-len(data) % 4))
+        else:
+            run += re.sub(rb"=([0-9A-Fa-f]{2})", lambda x: bytes([int(x.group(1), 16)]),
+                          re.sub(r"=[0-9A-Fa-f]?$", "", data).replace("_", " ").encode())
+    flush(cut)
+    out.append("\u2026" if cut else s[end:])
+    return " ".join("".join(out).split())[:250]
 
 
 def classify(remote, local, routes):
@@ -34,6 +63,11 @@ EXIM_LINE = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)(?:\.\d+)?(?: [+-]\d{4
                        r"(\w{6}-\w{6,11}-\w{2,4}) (<=|=>|->|==|\*\*) (.*)$")
 
 
+EXIM_SUBJECT = re.compile(r' T="((?:[^"\\]|\\.)*)"')
+# H=host (helo) [ip]: the helo itself may be an address in brackets, e.g. H=([192.168.1.5]) [203.0.113.5]
+EXIM_CLIENT = re.compile(r"(?:^| )H=(?:[^ ([]\S* )?(?:\([^)]*\) )?\[([0-9a-fA-F.:]+)\]")
+
+
 def _field(rest, name):
     m = re.search(r"(?:^| )" + name + r"=(\S+)", rest)
     return m.group(1) if m else ""
@@ -46,6 +80,9 @@ def _unoct(s):
         if s[i] == "\\" and re.match(r"[0-7]{3}", s[i + 1:i + 4]):
             b.append(int(s[i + 1:i + 4], 8))
             i += 4
+        elif s[i] == "\\" and s[i + 1:i + 2] in ("n", "r", "t"):     # a folded header line
+            b += b" "
+            i += 2
         elif s[i] == "\\" and i + 1 < len(s):
             b += s[i + 1].encode()
             i += 2
@@ -74,10 +111,12 @@ class Exim:
         ts, mid, flag, rest = m.groups()
         t = int(time.mktime(time.strptime(ts, "%Y-%m-%d %H:%M:%S")))
         if flag == "<=":
-            if rest.startswith("<>") or (self.track == "authenticated" and " A=" not in rest):
+            subj = EXIM_SUBJECT.search(rest)
+            if subj:                            # the subject is the sender's text: ' A=...' in it means nothing
+                rest = rest[:subj.start()] + rest[subj.end():]
+            if rest.startswith("<>") or (self.track == "authenticated" and not _field(rest, "A")):
                 return
-            subj = re.search(r' T="((?:[^"\\]|\\.)*)"', rest)
-            ip = re.search(r"\[([0-9a-fA-F.:]+)\]", rest)
+            ip = EXIM_CLIENT.search(rest)
             self.s.message(mid, t, rest.split(" ", 1)[0], auth=_field(rest, "A").split(":", 1)[-1],
                            subject=decode_subject(_unoct(subj.group(1))) if subj else "",
                            size=int(_field(rest, "S") or 0), client=ip.group(1) if ip else "")
@@ -105,6 +144,7 @@ class Exim:
 # ------------------------------------------------------------------------------------------ Postfix
 PF_LINE = re.compile(r"^(?P<ts>\d{4}-\d\d-\d\dT\S+|\w{3} +\d+ \d\d:\d\d:\d\d) \S+ "
                      r"(?P<prog>[\w.-]+(?:/[\w.-]+)+)\[\d+\]: (?P<qid>[0-9A-Za-z]{5,}): (?P<rest>.*)$")
+FILTERED = re.compile(r"relay=(?:127\.0\.0\.1|localhost|::1)\[.*status=sent \(250 .*queued as ([0-9A-Za-z]{5,})\)+$")
 LOCAL_AGENTS = ("lmtp", "local", "virtual", "pipe")
 
 
@@ -121,6 +161,10 @@ def pf_time(ts):
 class Postfix:
     """Postfix logs a message over several lines keyed by the queue id. Subjects need a header check:
          header_checks = regexp:/etc/postfix/header_checks     /^Subject:/ WARN
+
+    Content filters (amavis on iRedMail and ISPConfig): the filter hands the message back to Postfix under a new
+    queue id, without the login. The first queue id's "250 ... queued as <new id>" from this same host joins the
+    two. The new id can be delivered before that line is logged, so its deliveries are held until then.
     """
 
     def __init__(self, store, routes, track="authenticated", programs=("postfix",)):
@@ -144,12 +188,15 @@ class Postfix:
         if agent == "smtpd" and rest.startswith("client="):
             ip = re.search(r"\[([0-9a-fA-F.:]+)\]", rest)
             p["client"] = ip.group(1) if ip else ""
+            if p["client"] in ("127.0.0.1", "::1"):
+                p["held"] = []                  # maybe a filter handing a message back
             sa = re.search(r"sasl_username=(\S+)", rest)
             if sa:
                 p["auth"] = sa.group(1).rstrip(",")
+                p.pop("held", None)
         elif agent == "cleanup" and "header Subject: " in rest:
             subj = rest.split("header Subject: ", 1)[1].rsplit(" from ", 1)[0]
-            p["subject"] = decode_subject(subj)
+            p["subject"] = decode_subject(subj.replace("?=? =?", "?= =?"))      # Postfix logs a line break as "?"
             if p.get("mid"):
                 self.s.update_message(p["mid"], subject=p["subject"])
         elif agent == "qmgr" and rest.startswith("from=<"):
@@ -160,8 +207,22 @@ class Postfix:
                 return
             size = re.search(r"size=(\d+)", rest)
             p["mid"] = "%s-%d" % (qid, p["t"])
+            p.pop("held", None)
             self.s.message(p["mid"], p["t"], sender, auth=p.get("auth", ""), subject=p.get("subject", ""),
                            size=int(size.group(1)) if size else 0, client=p.get("client", ""))
+        elif rest.startswith("to=<") and FILTERED.search(rest):
+            new = FILTERED.search(rest).group(1)
+            child = self.pending.pop(new, None) or {"t": t}
+            if p.get("mid"):
+                if child.get("mid") not in (None, p["mid"]):    # track = all: the second queue id was stored as its own message
+                    self.s.merge(child["mid"], p["mid"])
+                self.pending[new] = {"t": child["t"], "mid": p["mid"]}
+                for old in child.get("held") or []:
+                    self.line(old)
+                if child.get("done"):
+                    self.pending.pop(new, None)
+        elif rest.startswith("to=<") and "held" in p:
+            p["held"].append(line)
         elif rest.startswith("to=<") and p.get("mid"):
             rcpt = rest[4:].split(">", 1)[0]
             relay = re.search(r"relay=([^,\s]+)", rest)
@@ -178,9 +239,14 @@ class Postfix:
                                  remote=relay, relay_id=rid.group(1) if rid else None, t=t)
             elif status == "deferred":
                 self.s.recipient(p["mid"], rcpt, route=route, status="deferred", detail=why[:300], t=t)
+            elif status in ("deliverable", "undeliverable"):    # an address probe (reject_unverified_*), not mail
+                self.s.drop(p.pop("mid"))
             elif status in ("bounced", "expired"):
                 self.s.recipient(p["mid"], rcpt, route=route, status="bounced", detail=why[:300], t=t)
         elif agent == "qmgr" and rest == "removed":
-            self.pending.pop(qid, None)
+            if p.get("held"):
+                p["done"] = 1                   # the filter's answer may still come
+            else:
+                self.pending.pop(qid, None)
         if not p.get("mid") and len(p) == 1:
             self.pending.pop(qid, None)               # nothing learned from this line

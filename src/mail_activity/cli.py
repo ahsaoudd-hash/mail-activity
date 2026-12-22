@@ -15,16 +15,16 @@ import os
 import sys
 import time
 
-from . import collect, pages
+from . import __version__, collect, pages
 from .config import Config
-from .store import Store
+from .store import Store, private_dir
 
 ICON = {"delivered": "OK  ", "sent": "SENT", "queued": "WAIT", "deferred": "WAIT", "delayed": "WAIT",
         "bounced": "FAIL", "complaint": "SPAM"}
 
 
 def store(cfg):
-    os.makedirs(os.path.dirname(cfg.get("general", "db")), exist_ok=True)
+    private_dir(cfg.get("general", "db"))
     return Store(cfg.get("general", "db"))
 
 
@@ -37,6 +37,9 @@ def main(argv=None):
     a = sys.argv[1:] if argv is None else argv
     cfg = Config()
     cmd = a[0] if a else ""
+    if cmd in ("--version", "version"):
+        print("mail-activity " + __version__)
+        return 0
     if cmd == "collect":
         return collect.collect(cfg)
     if cmd == "pages":

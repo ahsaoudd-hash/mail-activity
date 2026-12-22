@@ -4,6 +4,7 @@ Status per recipient: queued, sent (handed to a relay, no final answer yet), del
 MTA is retrying), delayed (the relay is retrying), bounced, complaint. A final status never goes back.
 """
 import json
+import os
 import sqlite3
 import time
 
@@ -23,6 +24,13 @@ CREATE INDEX IF NOT EXISTS rcpt_relay ON rcpt(relay_id);
 CREATE INDEX IF NOT EXISTS rcpt_addr ON rcpt(rcpt);
 CREATE INDEX IF NOT EXISTS ev_id ON ev(id);
 """
+
+
+def private_dir(db):
+    """create the database directory readable by its owner only: it holds addresses and subjects"""
+    d = os.path.dirname(db)
+    if d and not os.path.isdir(d):
+        os.makedirs(d, mode=0o700)
 
 
 class Store:
@@ -89,6 +97,17 @@ class Store:
         if kw.get("status"):
             self.add_ev(mid, rcpt, kw.get("t"), kw["status"], kw.get("detail") or "")
         self.bump(mid)
+
+    def drop(self, mid):
+        for t in ("ev", "rcpt", "msg"):
+            self.c.execute("DELETE FROM %s WHERE id=?" % t, (mid,))
+
+    def merge(self, mid, into):
+        """mid turned out to be the same message as into: move its recipients and steps there"""
+        self.c.execute("UPDATE OR REPLACE rcpt SET id=? WHERE id=?", (into, mid))
+        self.c.execute("UPDATE ev SET id=? WHERE id=? AND kind != 'received'", (into, mid))
+        self.drop(mid)
+        self.bump(into)
 
     def by_relay_id(self, relay_id, rcpt):
         r = self.c.execute("SELECT id FROM rcpt WHERE relay_id=? AND rcpt=?", (relay_id, rcpt.lower())).fetchone()
